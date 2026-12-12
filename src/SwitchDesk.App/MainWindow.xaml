@@ -326,9 +326,9 @@
               <Button Content="连接" Style="{StaticResource Primary}" Command="{Binding Commands[FtpConnect]}" />
               <Button Content="断开" Command="{Binding Commands[FtpDisconnect]}" Margin="8,0,0,0" Style="{StaticResource Quiet}" />
               <TextBlock Text=" 主机" VerticalAlignment="Center" Margin="14,0,0,0" />
-              <TextBox x:Name="FtpHost" Width="140" Margin="8,0,0,0" AutomationProperties.Name="FTP 主机地址" />
+              <TextBox x:Name="FtpHost" Width="164" Margin="8,0,0,0" AutomationProperties.Name="FTP 主机地址" />
               <TextBlock Text="端口" VerticalAlignment="Center" Margin="12,0,0,0" />
-              <TextBox x:Name="FtpPort" Width="56" Margin="8,0,0,0" AutomationProperties.Name="FTP 端口" />
+              <TextBox x:Name="FtpPort" Width="82" Margin="8,0,0,0" AutomationProperties.Name="FTP 端口" />
               <TextBlock Text="用户" VerticalAlignment="Center" Margin="12,0,0,0" />
               <TextBox x:Name="FtpUser" Width="100" Margin="8,0,0,0" AutomationProperties.Name="FTP 用户名（可选）" />
               <TextBlock Text="密码" VerticalAlignment="Center" Margin="12,0,0,0" />

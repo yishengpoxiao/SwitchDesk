@@ -58,10 +58,12 @@ public partial class MainWindow
         Check(vm.SaveLibrary.Detail.History.Count == 5, "save timeline filters by full source identity");
         var selectedKey = vm.Library.Selected!.Key; var search = vm.Library.Search; await DisconnectAsync(); Check(vm.Library.Selected.Key == selectedKey && vm.Library.Search == search && vm.Library.All.Count == 501, "disconnect preserves inventory, filters and selection");
         Navigate("files"); FilesGrid.ItemsSource = new[] { new RemoteEntry("switch", "/switch", true, 0), new RemoteEntry("config", "/config", true, 0), new RemoteEntry("测试文件.bin", "/测试文件.bin", false, 128L << 20) }; await Render("04-files-dark");
-        Navigate("network"); FtpHost.Text = "192.168.1.30"; FtpPort.Text = "21"; FtpStatus.Text = "未连接 · 界面夹具";
+        Navigate("network"); FtpHost.Text = "192.168.100.200"; FtpPort.Text = "65535"; FtpStatus.Text = "未连接 · 界面夹具";
         FtpGrid.ItemsSource = new[] { new FtpEntry("switch", "/switch", true, 0), new FtpEntry("工具示例.nro", "/switch/工具示例.nro", false, 8L << 20) };
         vm.HomebrewApps.Clear(); vm.HomebrewApps.Add(new HomebrewChoice(new("工具示例", "dev", "1.0", "界面夹具 · 免费开源", "https://example.com/app.nro", "app.nro")));
         await Render("04b-network-dark");
+        Check(FtpPort.ViewportWidth > 0 && FtpPort.ExtentWidth <= FtpPort.ViewportWidth &&
+            FtpHost.ViewportWidth > 0 && FtpHost.ExtentWidth <= FtpHost.ViewportWidth, "FTP address and five-digit port fit without scrolling");
         Navigate("console"); await Render("05-console-dark"); Navigate("settings"); await Render("06-settings-dark");
         Check(!HeaderDbiLaunch.IsVisible && !HeaderDbi.IsVisible && !HeaderInstall.IsVisible, "install actions stay in the library");
         Check(vm.Library.All.All(card => card.Cover.IsFrozen), "cover placeholders are shared frozen images");

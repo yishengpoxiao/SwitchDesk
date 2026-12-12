@@ -3,6 +3,6 @@ namespace SwitchDesk.Core;
 public static class BuildInfo
 {
     public const string Version = "0.3.0-dev.6";
-    public const string SourceId = "a304d894847c";
-    public const string ClientId = "SwitchDesk/0.3.0-dev.6+a304d894847c";
+    public const string SourceId = "5fe1e83b307b";
+    public const string ClientId = "SwitchDesk/0.3.0-dev.6+5fe1e83b307b";
 }

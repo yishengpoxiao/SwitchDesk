@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         var cached = cache.Latest();
         if (cached != null) { device = cached.Device; titles = cached.Games; saves = cached.Saves; synced = cached.SyncedAt; vm.Storages = cached.Storages; UpdateDevice(cached.Device); vm.Connection = "离线记录"; }
         VersionLabel.Text = $"SwitchDesk {BuildInfo.Version}"; LoadLocalLists(); ThemeChoice.SelectedValue = settings.Theme; UpdateSettingsText(); initialized = true;
-        FtpHost.Text = settings.FtpHost; FtpPort.Text = settings.FtpPort.ToString(); FtpUser.Text = settings.FtpUser; FtpPassword.Password = settings.FtpPassword;
+        LoadFtpSettings();
         Navigate("library"); UpdateNotice();
         if (settingsStore.RecoveryMessage.Length > 0) vm.Notify(settingsStore.RecoveryMessage);
         if (args.Contains("--smoke-test") || fixtureMode) { vm.Fixture = fixtureMode; ShowActivated = false; ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.Manual; Left = -16000; Top = -16000; }

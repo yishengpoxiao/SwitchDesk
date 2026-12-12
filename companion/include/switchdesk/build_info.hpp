@@ -2,5 +2,5 @@
 #pragma once
 namespace switchdesk {
 inline constexpr char BuildVersion[] = "0.3.0-dev.6";
-inline constexpr char BuildId[] = "a304d894847c";
+inline constexpr char BuildId[] = "5fe1e83b307b";
 }

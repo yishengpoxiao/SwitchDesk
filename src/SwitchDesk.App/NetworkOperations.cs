@@ -12,6 +12,14 @@ public partial class MainWindow
 {
     private FtpClient? ftpClient;
 
+    private void LoadFtpSettings()
+    {
+        FtpHost.Text = settings.FtpHost;
+        FtpPort.Text = settings.FtpPort.ToString();
+        FtpUser.Text = settings.FtpUser;
+        FtpPassword.Password = settings.FtpPassword;
+    }
+
     private string FtpPortText => FtpPort.Text.Trim();
 
     private async Task FtpConnectAsync()

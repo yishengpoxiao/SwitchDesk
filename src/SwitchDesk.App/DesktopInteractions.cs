@@ -214,10 +214,9 @@ public partial class MainWindow
     private void OnSettings(object sender, RoutedEventArgs e)
     {
         var value = Dialogs.Settings(this, settings); if (value == null) return;
-        try { settingsStore.Save(value); }
+        try { SaveSettings(value); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { vm.Notify(ex.Message); return; }
-        settings = value;
-        FtpHost.Text = settings.FtpHost; FtpPort.Text = settings.FtpPort.ToString(); FtpUser.Text = settings.FtpUser; FtpPassword.Password = settings.FtpPassword;
+        LoadFtpSettings();
         LoadLocalLists();
     }
     private void OnRevealBackup(object sender, RoutedEventArgs e) => Reveal(settings.BackupDirectory);
