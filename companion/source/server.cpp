@@ -478,11 +478,17 @@ Result Server::Dispatch(const std::string& method, yyjson_val* args, Json& json,
     }
     if (method == "fs.mkdir" || method == "fs.rename" || method == "fs.delete") {
         const auto path = String(args, "path");
-        // Cheats need exactly two directory shapes and the .cheat file shape; Writable itself stays strict.
-        const auto allowed = method == "fs.mkdir" ? (Writable(path) || IsCheatDirectory(path))
-                           : (MovableOrRemovable(path) || IsCheatFile(path));
+        const auto allowed = method == "fs.mkdir" ? (Writable(path) || (App::IsApplication() && IsCheatDirectory(path)))
+                           : (MovableOrRemovable(path) || (App::IsApplication() && IsCheatFile(path)));
         if (!allowed) return Fail("ProtectedPath", "路径无效或受到系统保护");
-        if (method == "fs.mkdir") { if (mkdir(("sdmc:" + path).c_str(), 0777)) return Fail("CreateDirectory", "创建目录失败");
+        if (method == "fs.mkdir") {
+            // A fresh Atmosphère SD may not have contents yet. Only create this fixed parent.
+            if (IsCheatDirectory(path) && SplitRemote(path).count == 3) {
+                struct stat parent{};
+                if (stat("sdmc:/atmosphere/contents", &parent) && (errno != ENOENT || mkdir("sdmc:/atmosphere/contents", 0777)))
+                    return Fail("CreateDirectory", "无法创建金手指上级目录");
+            }
+            if (mkdir(("sdmc:" + path).c_str(), 0777)) return Fail("CreateDirectory", "创建目录失败");
         }
         if (method == "fs.delete") {
             const auto full = "sdmc:" + path; struct stat info{}; if (stat(full.c_str(), &info)) return Fail("MissingFile", "文件不存在");
@@ -490,7 +496,7 @@ Result Server::Dispatch(const std::string& method, yyjson_val* args, Json& json,
         }
         if (method == "fs.rename") {
             const auto target = String(args, "target");
-            const auto targetAllowed = (MovableOrRemovable(path) && MovableOrRemovable(target)) || (IsCheatFile(path) && IsCheatFile(target));
+            const auto targetAllowed = (MovableOrRemovable(path) && MovableOrRemovable(target)) || IsCheatToggle(path, target);
             if (!targetAllowed) return Fail("ProtectedPath", "目标路径受到保护");
             struct stat info{}; if (!stat(("sdmc:" + target).c_str(), &info)) return Fail("Exists", "目标名称已存在");
             if (rename(("sdmc:" + path).c_str(), ("sdmc:" + target).c_str())) return Fail("RenameFailed", "重命名失败");
@@ -504,11 +510,11 @@ Result Server::Dispatch(const std::string& method, yyjson_val* args, Json& json,
             if (!handle->file || fstat(fileno(handle->file.get()), &info) || !S_ISREG(info.st_mode)) return Fail("ReadOpen", "无法打开文件");
             handle->size = info.st_size; handle->kind = "file";
         } else {
-            if (!Writable(path) && !IsCheatFile(path)) return Fail("ProtectedPath", "该路径受到系统保护");
+            if (!Writable(path) && !(App::IsApplication() && IsCheatFile(path))) return Fail("ProtectedPath", "该路径受到系统保护");
             struct stat info{}; if (!stat(handle->target.c_str(), &info)) return Fail("Exists", "目标文件已存在");
             handle->size = Number(args, "size"); s64 total{}, free{}; { const auto rc = nsGetStorageSize(NcmStorageId_SdCard, &total, &free); if (R_FAILED(rc)) return Fail("StorageSize", "读取 SD 卡容量失败，Result=" + Hex(rc)); }
             if (free < 0 || handle->size > static_cast<u64>(free) || handle->size > INT64_MAX) return Fail("NoSpace", "SD 卡可用空间不足或不可读取");
-            const auto temporary = handle->target + ".sdk-" + Hex(randomGet64()) + ".partial";
+            const auto temporary = handle->target.substr(0, handle->target.rfind('/') + 1) + ".sdk-" + Hex(randomGet64()) + ".partial";
             const auto fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666); if (fd < 0) return Fail("WriteOpen", "无法创建临时文件");
             handle->temporary = temporary; handle->kind = "upload";
             handle->file.reset(fdopen(fd, "wb")); if (!handle->file) { close(fd); return Fail("WriteOpen", "打开文件失败"); }

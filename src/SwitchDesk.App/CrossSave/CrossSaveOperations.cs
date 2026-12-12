@@ -30,7 +30,6 @@ public partial class MainWindow
         vm.Bind("CrossSaveOpen", _ => OpenCrossSaveFromGame(), _ => vm.CrossSave.CanSelect && vm.Library.Selected?.TitleId != null);
         vm.Bind("CrossSaveSelectGame", p => { if (p is CrossSaveGameItem game) vm.CrossSave.SelectedGame = game; }, _ => vm.CrossSave.CanSelect);
         vm.Bind("CrossSaveHome", _ => OpenCrossSaveHome(), _ => vm.CrossSave.CanSelect);
-        vm.Bind("CrossSaveClose", _ => OpenCrossSaveHome(), _ => vm.CrossSave.CanSelect);
         vm.Bind("CrossSaveBrowse", _ => BrowsePcSave(), _ => vm.CrossSave.CanSelect && vm.CrossSave.Adapter != null);
         vm.Bind("CrossSaveRefreshFiles", _ => RequestCrossSaveFiles(true), _ => vm.CrossSave.CanSelect && CurrentCrossSaveKey() != null && vm.Online && !vm.CrossSave.FilesLoading);
         vm.Bind("CrossSaveBackupPc", _ => _ = Guard(BackupCrossSavePcAsync), _ => vm.CrossSave.CanSelect && vm.CrossSave.Adapter != null && vm.CrossSave.SelectedPc != null);
@@ -48,10 +47,9 @@ public partial class MainWindow
         vm.Bind("OpenPhase2Recovery", _ => Reveal(Path.Combine(settingsStore.Root, "Phase2", "Recovery")));
         vm.Bind("InspectPending", _ => _ = Guard(InspectPendingOperationsAsync), _ => Volatile.Read(ref activeJobs) == 0);
     }
-    private void OnLeaveCrossSave(object sender, System.Windows.RoutedEventArgs e) => vm.CrossSave.Open = false;
     private void OpenCrossSaveHome()
     {
-        CancelCrossSaveDiscovery(); vm.CrossSave.SelectedGame = null; vm.CrossSave.Open = false;
+        CancelCrossSaveDiscovery(); vm.CrossSave.SelectedGame = null;
         ScanCrossPcSaves();
         RefreshCrossSaveContext(); Navigate("cross-save");
     }
@@ -64,7 +62,7 @@ public partial class MainWindow
         }
         Navigate("cross-save");
         vm.CrossSave.SelectedGame = vm.CrossSave.Games.Single(x => x.AdapterId == definition.AdapterId);
-        vm.CrossSave.Open = true; RefreshCrossSaveContext();
+        RefreshCrossSaveContext();
     }
     private static string? SteamRoot()
     {
@@ -366,8 +364,4 @@ public partial class MainWindow
         catch (Exception e) when (e is InvalidDataException or JsonException or NotSupportedException)
         { return new("unrecognized", "unknown", "文件已备份，格式检查：" + e.Message, MigrationFidelity.Unsupported); }
     }
-}
-internal static class ArrayChoice
-{
-    internal static T? SingleOrDefaultIfOne<T>(this T[] values) where T : class => values.Length == 1 ? values[0] : null;
 }

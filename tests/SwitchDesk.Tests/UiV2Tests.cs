@@ -51,8 +51,8 @@ internal static partial class Program
             Assert(vm.All.Count == 3 && vm.All.Count(x => x.Unknown) == 2); Assert(vm.All.Single(x => x.OnConsole).Local.Length == 1);
             vm.Selected = vm.All.Single(x => x.OnConsole); vm.Selected.Components[0].Selected = false; vm.Search = "nothing"; Assert(vm.Filtered.Count == 0 && vm.Selected != null); vm.Search = "";
             vm.Source = "主机"; Assert(vm.Filtered.Count == 1); vm.Source = "电脑"; Assert(vm.Filtered.Count == 3); vm.Source = "全部";
-            vm.SaveTitles = [game.TitleId]; vm.SavesOnly = true; Assert(vm.Filtered.Count == 1);
-            vm.SavesOnly = false; vm.Merge([game with { DisplayVersion = "2" }], []); Assert(vm.Selected?.Key == "title:" + game.TitleId && !vm.Selected.Components[0].Selected);
+            vm.Search = game.TitleId; Assert(vm.Filtered.Single() == vm.Selected); vm.Search = "";
+            vm.Merge([game with { DisplayVersion = "2" }], []); Assert(vm.Selected?.Key == "title:" + game.TitleId && !vm.Selected.Components[0].Selected);
         }));
         await Test("UI 500 items rebuild and resize retain stable selection", () => Sync(() =>
         {

@@ -1,10 +1,17 @@
-using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SwitchDesk.Core;
 
 public sealed record CheatEntry(string FileName, string Path, string BuildId, bool Enabled, long Size, int SectionCount)
-{ public string StateText => Enabled ? "启用" : "停用"; }
+{
+    public string StateText => Enabled ? "启用" : "停用";
+    public string Capability => Path.EndsWith(".cheat", StringComparison.OrdinalIgnoreCase) ||
+        Path.EndsWith(".cheat.off", StringComparison.OrdinalIgnoreCase) ? "cheats.write.v1" : "cheats.text.v1";
+    public bool BelongsTo(string? title) => ContentCatalog.ValidId(title) && PathSafety.IsCheatFile(Path) &&
+        Path.Equals($"/atmosphere/contents/{title}/cheats/{FileName}", StringComparison.OrdinalIgnoreCase);
+}
 
 public sealed record CheatSection(string Name, string[] CodeLines)
 {
@@ -13,11 +20,14 @@ public sealed record CheatSection(string Name, string[] CodeLines)
 
 /// <summary>
 /// Atmosphère 金手指管理。写入标准 .txt 文件，仍可浏览与管理旧 .cheat 文件。
-/// 这一严格形状（见 PathSafety.IsCheatPath）；Atmosphere 的其他内容依旧保持保护。
+/// 仅操作固定路径形状的文件，Atmosphère 的其他内容依旧保持保护。
 /// </summary>
 public static class CheatManager
 {
     public const long MaximumBytes = 1024 * 1024;
+    public const int MaximumOrdinarySections = 127;
+    private static readonly Regex Identity = new(@"\b(?<kind>T(?:itle)?ID|B(?:uild)?ID)\s*[:=]\s*(?<id>[a-f0-9]{16})\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     private const string CheatRoot = "/atmosphere/contents/";
 
     public static string CheatPath(string titleId, string buildId, bool enabled = true)
@@ -26,15 +36,37 @@ public static class CheatManager
         return $"{CheatRoot}{titleId.ToUpperInvariant()}/cheats/{buildId.ToLowerInvariant()}.txt{(enabled ? "" : ".off")}";
     }
     public static void RequireTitleId(string titleId)
-    { if (titleId.Length != 16 || !titleId.All(Uri.IsHexDigit)) throw new InvalidDataException("游戏 TitleID 应为 16 位十六进制"); }
+    { if (!ContentCatalog.ValidId(titleId)) throw new InvalidDataException("游戏 TitleID 应为 16 位十六进制"); }
     public static void RequireBuildId(string buildId)
-    { if (buildId.Length != 16 || !buildId.All(Uri.IsHexDigit)) throw new InvalidDataException("金手指构建 ID 应为 16 位十六进制"); }
+    { if (!ContentCatalog.ValidId(buildId)) throw new InvalidDataException("金手指构建 ID 应为 16 位十六进制"); }
+
+    internal static void CheckIdentity(string text, string titleId, string buildId)
+    {
+        foreach (Match match in Identity.Matches(text))
+        {
+            var expected = char.ToUpperInvariant(match.Groups["kind"].Value[0]) == 'T' ? titleId : buildId;
+            if (!match.Groups["id"].Value.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("金手指内容标注的游戏或构建编号与目标不符");
+        }
+    }
+
+    internal static CheatSection[] ReadSections(byte[] content, string? titleId = null, string? buildId = null)
+    {
+        if (content.LongLength is 0 or > MaximumBytes) throw new InvalidDataException("金手指文件大小无效");
+        try
+        {
+            var text = new UTF8Encoding(false, true).GetString(content);
+            if (titleId != null && buildId != null) CheckIdentity(text, titleId, buildId);
+            return Parse(text);
+        }
+        catch (DecoderFallbackException ex) { throw new InvalidDataException("金手指文件应为 UTF-8 文本", ex); }
+    }
 
     /// <summary>解析普通 [名称] 与主代码 {名称}；空白不结束小节，接受 BOM 与导入说明注释。</summary>
     public static CheatSection[] Parse(string text, long sizeBudget = MaximumBytes)
     {
         text = text.TrimStart('\uFEFF');
-        if (text.Length > sizeBudget) throw new InvalidDataException("金手指文件超过解析预算");
+        if (Encoding.UTF8.GetByteCount(text) > sizeBudget) throw new InvalidDataException("金手指文件超过解析预算");
         var sections = new List<CheatSection>();
         string? name = null; var codes = new List<string>(); var master = false;
         foreach (var raw in text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None))
@@ -47,7 +79,7 @@ public static class CheatManager
                 AppendSection(sections, name, codes, master); codes.Clear();
                 master = line[0] == '{';
                 name = line[1..^1].Trim();
-                if (name.Length == 0 || name.Length > 120 || name.IndexOfAny(['[', ']', '{', '}']) >= 0) throw new InvalidDataException("金手指小节名称无效");
+                if (name.Length == 0 || name.Length > 120 || name.Any(char.IsControl) || name.IndexOfAny(['[', ']', '{', '}']) >= 0) throw new InvalidDataException("金手指小节名称无效");
             }
             else
             {
@@ -66,6 +98,7 @@ public static class CheatManager
     {
         if (name != null || codes.Count > 0)
         {
+            if (!master && name != null && codes.Count == 0 && Identity.IsMatch(name)) return;
             if (name == null || codes.Count == 0) throw new InvalidDataException("金手指小节缺少名称或代码");
             if (master && sections.Any(s => s.IsMaster)) throw new InvalidDataException("金手指文件只能包含一个主代码小节");
             sections.Add(new(name, [.. codes]) { IsMaster = master });
@@ -89,62 +122,33 @@ public static class CheatManager
         var result = new List<CheatEntry>();
         foreach (var entry in entries.Where(e => !e.IsDirectory && PathSafety.IsCheatFile(directory + "/" + e.Name)))
         {
-            var stem = entry.Name.EndsWith(".cheat.off", StringComparison.OrdinalIgnoreCase) ? entry.Name[..^4] : entry.Name;
-            result.Add(new(entry.Name, directory + "/" + entry.Name, stem[..16].ToLowerInvariant(), !entry.Name.EndsWith(".off", StringComparison.OrdinalIgnoreCase), entry.Size, 0));
+            result.Add(new(entry.Name, directory + "/" + entry.Name, entry.Name[..16].ToLowerInvariant(), !entry.Name.EndsWith(".off", StringComparison.OrdinalIgnoreCase), entry.Size, 0));
         }
         return [.. result.OrderBy(e => e.BuildId, StringComparer.Ordinal)];
     }
 
-    public static async Task InstallAsync(DeviceClient client, string titleId, byte[] content, IProgress<TransferProgress>? progress, CancellationToken ct = default)
-    {
-        if (content.Length == 0 || content.Length > MaximumBytes) throw new InvalidDataException("金手指文件大小无效");
-        var text = System.Text.Encoding.UTF8.GetString(content);
-        var sections = Parse(text);
-        var buildId = BuildIdOf(sections) ?? throw new InvalidDataException("无法从内容确定构建 ID，请提供文件对应的构建 ID");
-        var path = CheatPath(titleId, buildId);
-        await UploadAsync(client, path, CanonicalText(sections), $"安装金手指 · {sections.Length} 个小节", progress, ct);
-    }
     public static async Task InstallAsync(DeviceClient client, string titleId, string buildId, byte[] content, IProgress<TransferProgress>? progress, CancellationToken ct = default)
     {
-        if (content.Length == 0 || content.Length > MaximumBytes) throw new InvalidDataException("金手指文件大小无效");
-        var sections = Parse(System.Text.Encoding.UTF8.GetString(content));
-        await UploadAsync(client, CheatPath(titleId, buildId), CanonicalText(sections), "安装金手指", progress, ct);
+        var item = new CheatImport(titleId, buildId, "", true, ReadSections(content, titleId, buildId));
+        await item.UploadAsync(client, progress, ct);
     }
 
     public static async Task SetEnabledAsync(DeviceClient client, string path, bool enable, CancellationToken ct = default)
     {
-        PathSafety.DemandWritable(path, allowCheatFiles: true);
+        if (!PathSafety.IsCheatFile(path)) throw new InvalidDataException("只能切换金手指文件");
         var disabled = path.EndsWith(".off", StringComparison.OrdinalIgnoreCase);
         if (enable == !disabled) return; // 已是目标状态
         var target = enable ? path[..^4] : path + ".off";
-        PathSafety.DemandWritable(target, allowCheatFiles: true);
+        await RequireMissingAsync(client, target, ct);
         await client.CallAsync("fs.rename", new { path, target }, ct);
     }
     public static async Task DeleteAsync(DeviceClient client, string path, CancellationToken ct = default)
     {
-        PathSafety.DemandWritable(path, allowCheatFiles: true);
+        if (!PathSafety.IsCheatFile(path)) throw new InvalidDataException("只能删除金手指文件");
         await client.CallAsync("fs.delete", new { path }, ct);
     }
 
-    /// <summary>导入以构建 ID 命名的 .txt 或旧 .cheat，目标统一采用 Atmosphère .txt。</summary>
-    public static async Task<int> InstallFolderAsync(DeviceClient client, string titleId, string directory, IProgress<TransferProgress>? progress, CancellationToken ct = default)
-    {
-        var installed = 0;
-        foreach (var path in Directory.EnumerateFiles(directory, "*", new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint }))
-        {
-            ct.ThrowIfCancellationRequested();
-            var name = Path.GetFileName(path);
-            var extension = Path.GetExtension(name);
-            if ((!extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".cheat", StringComparison.OrdinalIgnoreCase)) ||
-                Path.GetFileNameWithoutExtension(name).Length != 16 || name[..16].Any(c => !Uri.IsHexDigit(c))) continue;
-            if (new FileInfo(path).Length > MaximumBytes) throw new InvalidDataException("金手指文件超过解析预算");
-            await InstallAsync(client, titleId, name[..16], await File.ReadAllBytesAsync(path, ct), progress, ct);
-            installed++;
-        }
-        return installed;
-    }
-
-    private static byte[] CanonicalText(CheatSection[] sections)
+    internal static byte[] CanonicalText(CheatSection[] sections)
     {
         // dmnt accepts whitespace, [ordinary] and {master} names, and hex words.
         // Input-only BOM/comments must never be copied to its parser unchanged.
@@ -154,18 +158,17 @@ public static class CheatManager
         if (bytes.LongLength > MaximumBytes) throw new InvalidDataException("规范化后的金手指文件超过写入预算");
         return bytes;
     }
-    private static string? BuildIdOf(CheatSection[] sections)
+    private static async Task RequireMissingAsync(DeviceClient client, string path, CancellationToken ct)
     {
-        foreach (var section in sections.Take(3))
-        {
-            var head = section.Name.Split('.')[0].Trim();
-            if (head.Length == 16 && head.All(Uri.IsHexDigit)) return head;
-        }
-        return null;
+        var state = await client.QueryAsync<JsonElement>("fs.stat", new { path }, ct);
+        if (state.GetProperty("exists").GetBoolean()) throw new IOException("已保留主机上的同名文件或目录：" + path);
     }
-    private static async Task UploadAsync(DeviceClient client, string path, byte[] content, string stage, IProgress<TransferProgress>? progress, CancellationToken ct)
+    internal static async Task UploadAsync(DeviceClient client, string path, byte[] content, string stage, IProgress<TransferProgress>? progress, CancellationToken ct)
     {
-        PathSafety.DemandWritable(path, allowCheatFiles: true);
+        if (!PathSafety.IsCheatFile(path)) throw new InvalidDataException("无效的金手指目标");
+        var enabled = path.EndsWith(".off", StringComparison.OrdinalIgnoreCase) ? path[..^4] : path;
+        await RequireMissingAsync(client, enabled, ct);
+        await RequireMissingAsync(client, enabled + ".off", ct);
         // 设备端不会自动创建父目录：按严格形状补建 /atmosphere/contents/<title>[/cheats]。
         var segments = path.Split('/');
         var titleDirectory = $"/atmosphere/contents/{segments[3]}";
@@ -185,6 +188,16 @@ public static class CheatManager
             await client.CallAsync("fs.write.commit", new { handle }, ct);
         }
         finally { await Transfers.CloseAsync(client, handle); }
+        var read = await client.QueryAsync<JsonElement>("fs.read.open", new { path }, ct);
+        var verifyHandle = read.GetProperty("handle").GetString()!;
+        try
+        {
+            if (read.GetProperty("size").GetInt64() != content.Length) throw new IOException("金手指写入后长度不一致：" + path);
+            using var copy = new MemoryStream(content.Length);
+            await Transfers.ReadToAsync(client, verifyHandle, "", content.Length, copy, null, null, ct);
+            if (!copy.GetBuffer().AsSpan(0, content.Length).SequenceEqual(content)) throw new IOException("金手指写入后内容不一致：" + path);
+        }
+        finally { await Transfers.CloseAsync(client, verifyHandle); }
     }
     private static async Task EnsureDirectoryAsync(DeviceClient client, string path, CancellationToken ct)
     {

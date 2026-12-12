@@ -23,27 +23,26 @@ public static class PathSafety
             protectedFiles.Contains(path, StringComparer.OrdinalIgnoreCase)) throw new DeviceException("ProtectedPath", "该目录由系统或配套程序使用，禁止通过文件管理修改");
     }
     /// <summary>仅放行固定游戏及构建 ID 的 .txt 金手指和旧 .cheat 文件；其他系统路径仍受保护。</summary>
-    public static bool IsCheatPath(string path) => IsCheatFile(path) || IsCheatDirectory(path);
-    public static bool IsCheatFile(string path)
+    public static bool IsCheatPath(string path) => CheckCheatPath(path, allowFile: true, allowDirectory: true);
+    public static bool IsCheatFile(string path) => CheckCheatPath(path, allowFile: true, allowDirectory: false);
+    public static bool IsCheatDirectory(string path) => CheckCheatPath(path, allowFile: false, allowDirectory: true);
+
+    private static bool CheckCheatPath(string path, bool allowFile, bool allowDirectory)
     {
         var segments = path.Split('/');
-        if (segments.Length != 6 || !segments[1].Equals("atmosphere", StringComparison.OrdinalIgnoreCase) ||
-            !segments[2].Equals("contents", StringComparison.OrdinalIgnoreCase) || !segments[4].Equals("cheats", StringComparison.OrdinalIgnoreCase)) return false;
-        var titleId = segments[3]; var file = segments[5];
-        var disabled = file.EndsWith(".off", StringComparison.OrdinalIgnoreCase);
-        var stem = disabled ? file[..^4] : file;
-        return titleId.Length == 16 && titleId.All(Uri.IsHexDigit) &&
-            ((stem.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && stem.Length == 20) ||
-             (stem.EndsWith(".cheat", StringComparison.OrdinalIgnoreCase) && stem.Length == 22)) &&
-            stem[..16].All(Uri.IsHexDigit);
+        var comparison = StringComparison.OrdinalIgnoreCase;
+        if (segments.Length is < 4 or > 6 || segments[0].Length != 0 ||
+            !segments[1].Equals("atmosphere", comparison) || !segments[2].Equals("contents", comparison) ||
+            !ContentCatalog.ValidId(segments[3])) return false;
+        if (segments.Length == 4) return allowDirectory;
+        if (!segments[4].Equals("cheats", comparison)) return false;
+        if (segments.Length == 5) return allowDirectory;
+        var file = segments[5];
+        var stem = file.EndsWith(".off", comparison) ? file[..^4] : file;
+        return allowFile && ((stem.Length == 20 && stem.EndsWith(".txt", comparison)) ||
+            (stem.Length == 22 && stem.EndsWith(".cheat", comparison))) && ContentCatalog.ValidId(stem[..16]);
     }
-    public static bool IsCheatDirectory(string path)
-    {
-        var segments = path.Split('/');
-        if (segments.Length < 4 || !segments[1].Equals("atmosphere", StringComparison.OrdinalIgnoreCase) ||
-            !segments[2].Equals("contents", StringComparison.OrdinalIgnoreCase) || segments[3].Length != 16 || !segments[3].All(Uri.IsHexDigit)) return false;
-        return segments.Length == 4 || (segments.Length == 5 && segments[4].Equals("cheats", StringComparison.OrdinalIgnoreCase));
-    }
+
     public static string Relative(string path)
     {
         if (string.IsNullOrEmpty(path) || path.StartsWith('/') || path.Contains('\\') || path.Contains(':') || path.Contains('\0')) throw new InvalidDataException("无效的备份文件路径");
@@ -67,6 +66,7 @@ public static class PathSafety
             length += rune.Utf16SequenceLength; bytes += rune.Utf8SequenceLength;
         }
         name = name[..length].TrimEnd('.', ' ');
+        if (ReservedName(name)) name = "_" + name[1..];
         return name.Length == 0 ? "_" : name;
     }
     private static bool ReservedName(string name)

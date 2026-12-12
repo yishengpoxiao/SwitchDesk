@@ -38,7 +38,7 @@ public static class ResourceIndex
     {
         ResourceKind.Game => 128L * 1024 * 1024 * 1024,
         ResourceKind.Homebrew => 512L * 1024 * 1024,
-        ResourceKind.Cheat => 1024 * 1024,
+        ResourceKind.Cheat => CheatManager.MaximumBytes,
         _ => throw new InvalidDataException("资源类型无效")
     };
 
@@ -233,7 +233,7 @@ public sealed class ResourceDownloads : IDisposable
         }
     }
 
-    public static async Task VerifyAsync(ResourceDownload download, CancellationToken ct)
+    private static FileStream OpenDownload(ResourceDownload download, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(download);
         ct.ThrowIfCancellationRequested();
@@ -241,7 +241,26 @@ public sealed class ResourceDownloads : IDisposable
         // Imported local content sources do not have HTTP URLs. The local receipt,
         // rather than a network request or index re-parse, establishes this check.
         LocalSafety.DemandRegularFile(download.Path);
-        await using var input = new FileStream(download.Path, FileMode.Open, FileAccess.Read, FileShare.Read, Wire.ChunkSize, true);
+        return new FileStream(download.Path, FileMode.Open, FileAccess.Read, FileShare.Read, Wire.ChunkSize, true);
+    }
+
+    // Games are streamed. Only the bounded NRO and cheat payloads are read into memory.
+    public static async Task<byte[]> ReadVerifiedAsync(ResourceDownload download, CancellationToken ct)
+    {
+        if (download.Entry.Kind == ResourceKind.Game || download.Size > ResourceIndex.MaximumBytes(download.Entry.Kind))
+            throw new InvalidDataException("资源超过安装预算");
+        await using var input = OpenDownload(download, ct);
+        if (input.Length != download.Size) throw new InvalidDataException("电脑资源文件大小已变化");
+        var bytes = new byte[download.Size];
+        await input.ReadExactlyAsync(bytes, ct);
+        if (!Fingerprints.Equal(Fingerprints.Of(bytes), download.Sha256))
+            throw new InvalidDataException("资源在安装前发生变化");
+        return bytes;
+    }
+
+    public static async Task VerifyAsync(ResourceDownload download, CancellationToken ct)
+    {
+        await using var input = OpenDownload(download, ct);
         if (input.Length != download.Size || !Fingerprints.Equal(Convert.ToHexString(await SHA256.HashDataAsync(input, ct)), download.Sha256))
             throw new InvalidDataException("电脑资源文件已变化，请重新下载或核对后再安装");
     }

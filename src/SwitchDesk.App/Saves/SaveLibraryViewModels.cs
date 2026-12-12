@@ -23,7 +23,7 @@ public sealed record SaveLibraryGame(string TitleId, string Name, SaveLibrarySou
     public int BackupCount => Sources.Sum(s => s.Snapshots.Length);
     public bool HasBackups => BackupCount > 0;
     public bool HasRecord => Sources.Any(s => s.Record != null);
-    public string Initial => string.IsNullOrEmpty(Name) ? "◇" : Name[..1];
+    public System.Windows.Media.ImageSource Cover => DawnArtwork.Cover("title:" + TitleId);
     public string CountText => $"{BackupCount} 个备份版本 · {Sources.Length} 个存档来源";
     public string Status => Sources.Any(s => s.Online && s.Record != null) ? "当前主机存档" : Sources.Any(s => s.Connected && s.Record != null) ? "主机记录 · 当前模式不可读取" : HasRecord ? "主机离线记录" : "仅电脑备份";
     public string LatestText => HasBackups ? $"最近备份 {Sources.Max(s => s.LatestBackup).ToLocalTime():yyyy-MM-dd HH:mm:ss}" : "尚未备份";

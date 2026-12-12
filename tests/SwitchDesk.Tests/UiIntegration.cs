@@ -68,6 +68,12 @@ internal static partial class Program
                     await Invoke("RefreshDeviceAsync", CancellationToken.None);
                     vm.Library.Selected = vm.Library.All.Single(x => x.TitleId == Peer.Save.TitleId);
                     Call("UpdateDevice", Peer.Info); vm.Connection = "协议夹具 · 非实机连接";
+                    Assert(vm.Commands["CheatFind"].CanExecute(null) && vm.Commands["CheatFiles"].CanExecute(null) && vm.Commands["CheatImport"].CanExecute(null));
+                    var cheatBuild = (TextBox)window.FindName("CheatBuild");
+                    cheatBuild.Text = "ABCDEF0123456789";
+                    vm.Library.Selected = vm.Library.All.Single(x => x.TitleId == crossTitleId);
+                    Assert(cheatBuild.Text == "", "manual cheat filter leaked across games");
+                    vm.Library.Selected = vm.Library.All.Single(x => x.TitleId == Peer.Save.TitleId);
                     Set("streaming", true); Set("activeStreamBridge", true);
                     Assert(vm.Commands["Mkdir"].CanExecute(null), "Bridge streaming disabled USB management commands");
                     await Invoke("RefreshDeviceAsync", CancellationToken.None);
@@ -190,6 +196,21 @@ internal static partial class Program
                     await ResourceRetryUiTestsAsync(window);
                     var cheatBytes = System.Text.Encoding.UTF8.GetBytes("[Fixture]\n04000000 00000000 00000001\n");
                     var cheatFile = Path.Combine(directory, "0123456789abcdef.txt"); await File.WriteAllBytesAsync(cheatFile, cheatBytes);
+                    var cheatPlan = await CheatImports.ScanAsync([cheatFile], Peer.Save.TitleId, [Peer.Save.TitleId]);
+                    var preview = new CheatReviewWindow(cheatPlan, peer.Titles, Peer.Save.TitleId, null)
+                        { Owner = window, WindowStartupLocation = WindowStartupLocation.Manual, Left = -16000, Top = -16000, ShowActivated = false };
+                    Assert(((Button)preview.FindName("Apply")).Visibility == Visibility.Collapsed, "offline review allowed writes");
+                    preview.Close();
+                    var cheatReview = new CheatReviewWindow(cheatPlan, peer.Titles, Peer.Save.TitleId, Peer.Info)
+                        { Owner = window, WindowStartupLocation = WindowStartupLocation.Manual, Left = -16000, Top = -16000, ShowActivated = false };
+                    cheatReview.ContentRendered += (_, _) =>
+                    {
+                        var apply = (Button)cheatReview.FindName("Apply");
+                        if (apply.IsEnabled) apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        else cheatReview.Close();
+                    };
+                    Assert(cheatReview.ShowDialog() == true && cheatReview.SelectedFiles.Single().Path == CheatManager.CheatPath(Peer.Save.TitleId, "0123456789abcdef"),
+                        "review did not retain the selected destination");
                     var cheatResource = new ResourceEntry("金手指身份夹具", ResourceKind.Cheat, "https://fixture.invalid/0123456789abcdef.txt", "0123456789abcdef.txt")
                     { TitleId = Peer.Save.TitleId, BuildId = "FEDCBA9876543210" };
                     var cheatReceipt = new ResourceDownload(cheatResource, cheatFile, cheatBytes.Length, Fingerprints.Of(cheatBytes), false, DateTimeOffset.UtcNow);

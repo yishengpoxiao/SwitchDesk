@@ -228,6 +228,12 @@ int main() {
     const std::string cheat_root = "/atmosphere/contents/0100000000010000/cheats/";
     assert(IsCheatFile(cheat_root + "0d784a915f5b4ac2.txt"));
     assert(IsCheatFile(cheat_root + "0d784a915f5b4ac2.txt.off"));
+    const auto code_path = cheat_root + "0d784a915f5b4ac2.txt";
+    assert(IsCheatToggle(code_path, code_path + ".off"));
+    assert(IsCheatToggle(code_path + ".OFF", code_path));
+    assert(!IsCheatToggle(code_path, cheat_root + "0d784a915f5b4ac3.txt.off"));
+    assert(!IsCheatToggle(code_path, cheat_root + "0d784a915f5b4ac2.cheat"));
+    assert(!IsCheatToggle(code_path, "/atmosphere/contents/0100000000020000/cheats/0d784a915f5b4ac2.txt.off"));
     assert(IsCheatFile("/Atmosphere/Contents/010000000001ABCD/Cheats/0D784A915F5B4AC2.TXT.OFF"));
     assert(!Writable(cheat_root + "0d784a915f5b4ac2.txt"));
     assert(!Writable(cheat_root + "0d784a915f5b4ac2.txt.off"));

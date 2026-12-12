@@ -7,7 +7,6 @@ public sealed class CrossSaveGameItem(CrossSaveGameDefinition definition) : Obse
     public CrossSaveGameDefinition Definition { get; } = definition;
     public string AdapterId => Definition.AdapterId;
     public string Name => Definition.Name;
-    public string Initial => Name[..1];
     public string SupportStatus => "比较与备份 · 迁移尚未准入";
     private string pcStatus = "尚未扫描电脑存档", switchStatus = "未连接 Switch";
     public string PcStatus { get => pcStatus; set => Set(ref pcStatus, value); }
@@ -21,7 +20,7 @@ public sealed record CrossSaveTargetGame(string TitleId, string Name)
 
 public sealed class CrossSaveViewModel : Observable
 {
-    private bool open, canMigrate, canSelect = true, filesLoading, filesReady;
+    private bool canMigrate, canSelect = true, filesLoading, filesReady;
     private CrossSaveGameItem? selectedGame;
     private CrossSaveTargetGame[] targetGames = []; private CrossSaveTargetGame? selectedTargetGame;
     private SaveChoice[] users = []; private SaveChoice? selectedUser;
@@ -44,13 +43,11 @@ public sealed class CrossSaveViewModel : Observable
     }
     public bool HasSelection => SelectedGame != null;
     // Retained for existing rendering callers; the page itself uses HasSelection and shell navigation.
-    public bool Open { get => open; set => Set(ref open, value); }
     public bool CanMigrate { get => canMigrate; set { Set(ref canMigrate, value); System.Windows.Input.CommandManager.InvalidateRequerySuggested(); } }
     public bool CanSelect { get => canSelect; set { if (Set(ref canSelect, value)) Changed(nameof(CanChooseFile)); } }
     public bool FilesLoading { get => filesLoading; set { if (Set(ref filesLoading, value)) Changed(nameof(CanChooseFile)); } }
     public bool FilesReady { get => filesReady; private set => Set(ref filesReady, value); }
     public bool CanChooseFile => CanSelect && !FilesLoading && switchFiles.Length > 0;
-    public IReadOnlyList<ISaveAdapter> Adapters => SaveAdapters.All;
     public ISaveAdapter? Adapter { get => SelectedGame?.Definition.Adapter; set => SelectedGame = Games.SingleOrDefault(x => x.AdapterId == value?.Id); }
     public CrossSaveTargetGame[] TargetGames { get => targetGames; set => Set(ref targetGames, value); }
     public CrossSaveTargetGame? SelectedTargetGame

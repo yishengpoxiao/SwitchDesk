@@ -47,6 +47,7 @@ internal static partial class Program
         await ResourceSiteSearchTestsAsync();
         await ResourceViewModelTestsAsync();
         await CheatTextTestsAsync();
+        await CheatImportTestsAsync();
         await SaveSyncRegressionTests();
         await LibraryPathRegressionTests();
         await ContentReviewTestsAsync();

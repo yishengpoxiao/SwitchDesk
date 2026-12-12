@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -344,6 +343,17 @@ public partial class MainWindow
     private async Task InstallResourceAsync()
     {
         var receipt = vm.Resources.SelectedDownload?.Value ?? throw new IOException("请选择已下载资源"); var entry = receipt.Entry;
+        if (entry.Kind == ResourceKind.Cheat)
+        {
+            var (peer, info) = RequireDevice("cheats.text.v1");
+            var games = titles;
+            var plan = await RunJob("核对下载的金手指", (_, ct) => CheatImports.FromDownloadAsync(receipt, ct));
+            var game = games.SingleOrDefault(g => g.TitleId.Equals(entry.TitleId, StringComparison.OrdinalIgnoreCase));
+            if (!info.ApplicationMode || CheatImports.ContentVersion(game) == null)
+                throw new IOException("请在完整应用模式下连接配套，并确认已读取到该游戏本体");
+            await ConfirmCheatsAsync(plan, games, game!.TitleId, info, peer, ResourceResultRow.SourceLabel(entry));
+            return;
+        }
         await RunJob("核对本地资源", async (_, ct) => { await ResourceDownloads.VerifyAsync(receipt, ct); return true; });
         if (entry.Kind == ResourceKind.Game)
         {
@@ -351,33 +361,18 @@ public partial class MainWindow
             await ReviewDownloadedInstallAsync(receipt, expected);
             return;
         }
-        var capability = entry.Kind == ResourceKind.Cheat ? "cheats.text.v1" : "files";
-        var (connection, identity) = RequireDevice(capability);
-        if (entry.Kind == ResourceKind.Cheat && (!ContentCatalog.ValidId(entry.TitleId) || !ContentCatalog.ValidId(entry.BuildId) || !titles.Any(g => g.TitleId.Equals(entry.TitleId, StringComparison.OrdinalIgnoreCase))))
-            throw new IOException("金手指需要明确的 TitleID 与 BuildID，且当前主机必须已读取到该游戏；仅名称相同不能确认版本匹配");
-        var fileBuild = Path.GetFileNameWithoutExtension(entry.FileName);
-        if (entry.Kind == ResourceKind.Cheat && ContentCatalog.ValidId(fileBuild) && !fileBuild.Equals(entry.BuildId, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("金手指文件名中的 BuildID 与填写的目标构建不一致，请选择匹配版本的文件");
-        var target = entry.Kind == ResourceKind.Cheat ? CheatManager.CheatPath(entry.TitleId!, entry.BuildId!) : HomebrewStore.InstallPath(entry.Name, entry.FileName);
+        var (connection, identity) = RequireDevice("files");
+        var target = HomebrewStore.InstallPath(entry.Name, entry.FileName);
         var detail = $"资源  {entry.Name}\n来源  {ResourceResultRow.SourceLabel(entry)}\n主机  {identity.Model} · {identity.Environment}\n目标  {target}\n" +
-            (entry.Kind == ResourceKind.Cheat ? $"\n请核对当前游戏的 BuildID 为 {entry.BuildId}。主机尚未返回可自动核对的 BuildID；文件匹配不代表金手指效果已验收。\n" : "") +
             (receipt.ExpectedVerified ? "\n下载时已匹配来源摘要；现在会再次校验本地文件。" : "\n来源未提供预期摘要，请核对来源；现在会检查下载后文件是否被改动。");
         if (!Dialogs.Confirm(this, "安装下载资源", detail, "确认写入 SD 卡")) return;
         await RunJob("安装资源 · " + entry.Name, async (job, ct) =>
         {
-            var (peer, current) = RequireDevice(capability);
+            var (peer, current) = RequireDevice("files");
             if (!ReferenceEquals(peer, connection) || current.DeviceId != identity.DeviceId || current.Environment != identity.Environment) throw new IOException("主机连接或环境已变化，请重新确认");
-            await ResourceDownloads.VerifyAsync(receipt, ct);
-            if (receipt.Size > ResourceIndex.MaximumBytes(entry.Kind)) throw new InvalidDataException("资源超过安装预算");
-            var bytes = await File.ReadAllBytesAsync(receipt.Path, ct);
-            if (!Fingerprints.Equal(Convert.ToHexString(SHA256.HashData(bytes)), receipt.Sha256)) throw new InvalidDataException("资源在安装前发生变化");
-            if (entry.Kind == ResourceKind.Cheat)
-                await CheatManager.InstallAsync(peer, entry.TitleId!, entry.BuildId!, bytes, Progress(job), ct);
-            else
-            {
-                if (bytes.Length < 0x80 || !bytes.AsSpan(0x10, 4).SequenceEqual("NRO0"u8)) throw new InvalidDataException("下载文件不是可识别的 NRO，未写入主机");
-                await HomebrewStore.InstallAsync(peer, new(entry.Name, "", "", entry.Description, entry.DownloadUrl, entry.FileName), bytes, receipt.Sha256, Progress(job), ct);
-            }
+            var bytes = await ResourceDownloads.ReadVerifiedAsync(receipt, ct);
+            if (bytes.Length < 0x80 || !bytes.AsSpan(0x10, 4).SequenceEqual("NRO0"u8)) throw new InvalidDataException("下载文件不是可识别的 NRO，未写入主机");
+            await HomebrewStore.InstallAsync(peer, new(entry.Name, "", "", entry.Description, entry.DownloadUrl, entry.FileName), bytes, receipt.Sha256, Progress(job), ct);
             return true;
         });
         vm.Notify("资源已写入 SD 卡 · 游戏内或插件运行效果仍需检查");

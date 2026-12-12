@@ -1,8 +1,17 @@
 ﻿param([string]$Dotnet = 'dotnet', [string]$Python = 'python', [switch]$FrameworkDependent, [string]$TestDirectory, [switch]$SkipUiCheck, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
+$previousTemp = $env:TEMP
+$previousTmp = $env:TMP
+$previousTmpDir = $env:TMPDIR
 Push-Location -LiteralPath $taskRoot
 try {
+# Python creates nested package fixtures below the process temp directory.
+# Prefer a shorter ignored path when a Windows sandbox supplies a long prefix.
+$shortTemp = Join-Path $taskRoot 'work/tmp'
+if ($env:OS -eq 'Windows_NT' -and [IO.Path]::GetTempPath().Length -gt 100 -and $shortTemp.Length -lt [IO.Path]::GetTempPath().Length) {
+    $env:TEMP = $env:TMP = $env:TMPDIR = (New-Item -ItemType Directory -Path $shortTemp -Force).FullName
+}
 $taskWindows = if ($OutputDirectory) { [IO.Path]::GetFullPath([IO.Path]::Combine($taskRoot, $OutputDirectory)) } else { Join-Path $taskRoot "artifacts/Windows" }
 if ($TestDirectory) { $TestDirectory = [IO.Path]::GetFullPath([IO.Path]::Combine($taskRoot, $TestDirectory)) }
 & $Python "$taskRoot\scripts\build-info.py"
@@ -69,4 +78,9 @@ foreach ($package in @('microsoft.netcore.app.runtime.win-x64','microsoft.window
     }
 }
 }
-finally { Pop-Location }
+finally {
+    $env:TEMP = $previousTemp
+    $env:TMP = $previousTmp
+    $env:TMPDIR = $previousTmpDir
+    Pop-Location
+}

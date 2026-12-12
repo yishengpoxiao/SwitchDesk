@@ -137,11 +137,11 @@ public sealed class SnapshotStore(string root)
     private static void ValidateManifest(SaveManifest manifest)
     {
         if (manifest.FormatVersion != 1 || string.IsNullOrWhiteSpace(manifest.DeviceId) || string.IsNullOrWhiteSpace(manifest.Environment) ||
-            manifest.TitleId is not { Length: 16 } || !manifest.TitleId.All(Uri.IsHexDigit) ||
+            !ContentCatalog.ValidId(manifest.TitleId) ||
             manifest.UserId == null || manifest.SaveType is not ("Account" or "Device") ||
             manifest.GameName == null || manifest.UserName == null || manifest.ContentHash is not { Length: 64 } ||
             manifest.Files == null || manifest.Files.Length > 100000 ||
-            manifest.Files.Any(f => f == null || f.Path == null || f.Size < 0 || f.Sha256 is not { Length: 64 } || !f.Sha256.All(Uri.IsHexDigit)) ||
+            manifest.Files.Any(f => f == null || f.Path == null || f.Size < 0 || !Fingerprints.Valid(f.Sha256)) ||
             manifest.Directories is { Length: > 100000 } || manifest.Directories?.Any(d => d == null) == true)
             throw new InvalidDataException("快照清单损坏或身份信息不完整");
     }

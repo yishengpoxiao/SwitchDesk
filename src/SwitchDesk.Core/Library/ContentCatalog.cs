@@ -152,6 +152,6 @@ internal sealed class LimitReadStream(Stream source, long limit) : Stream
     public override int Read(byte[] buffer, int offset, int count) { var read = source.Read(buffer, offset, (int)Math.Min(count, Math.Max(1, limit - consumed + 1))); Account(read); return read; }
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
     { var read = await StreamReads.WithInactivityTimeoutAsync(source, buffer[..(int)Math.Min(buffer.Length, Math.Max(1, limit - consumed + 1))], ct); Account(read); return read; }
-    private void Account(int count) { consumed += count; if (consumed > limit) throw new InvalidDataException("目录响应超过 32 MiB 解析预算"); }
+    private void Account(int count) { consumed += count; if (consumed > limit) throw new InvalidDataException($"目录响应超过 {Display.Size(limit)} 解析预算"); }
     public override void Flush() { } public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException(); public override void SetLength(long value) => throw new NotSupportedException(); public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

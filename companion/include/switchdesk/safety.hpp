@@ -54,6 +54,11 @@ inline auto IsCheatFile(std::string_view path) -> bool {
     return ((name.size() == 20 && EqualFold(name.substr(16), ".txt")) ||
             (name.size() == 22 && EqualFold(name.substr(16), ".cheat"))) && HexId16(name.substr(0, 16));
 }
+inline auto IsCheatToggle(std::string_view from, std::string_view to) -> bool {
+    if (!IsCheatFile(from) || !IsCheatFile(to)) return false;
+    if (from.size() > to.size()) std::swap(from, to);
+    return to.size() == from.size() + 4 && EqualFold(to.substr(0, from.size()), from) && EqualFold(to.substr(from.size()), ".off");
+}
 /// Directory shapes cheats need for creation: /atmosphere/contents/<title hex>[/cheats].
 inline auto IsCheatDirectory(std::string_view path) -> bool {
     const auto parts = SplitRemote(path);

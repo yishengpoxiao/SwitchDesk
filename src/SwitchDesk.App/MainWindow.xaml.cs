@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<UploadEntry> uploadEntries = [];
     private DeviceInfo? reviewedDevice;
     private string? cheatTitle;
+    private uint? cheatVersion;
     private string uploadDirectory = "/";
     private Point dragOrigin;
     private object? dragItem;
@@ -112,9 +113,12 @@ public partial class MainWindow : Window
         Async("HomebrewRefresh", HomebrewRefreshAsync, () => Volatile.Read(ref activeJobs) == 0 && !closingApplication);
         Async("HomebrewInstall", HomebrewInstallAsync, () => vm.SelectedHomebrew != null && Ready("files") && Volatile.Read(ref activeJobs) == 0);
         Async("CheatRefresh", CheatRefreshAsync, () => Ready("files") && vm.Library.Selected?.TitleId != null && Volatile.Read(ref activeJobs) == 0);
-        Async("CheatImport", CheatImportAsync, () => Ready("cheats.text.v1") && vm.Library.Selected?.TitleId != null && Volatile.Read(ref activeJobs) == 0);
+        bool CanReviewCheats() => !closingApplication && ContentCatalog.ValidId(vm.Library.Selected?.TitleId) && Volatile.Read(ref activeJobs) == 0;
+        Async("CheatFind", () => ReviewCheatsAsync(null), CanReviewCheats);
+        Async("CheatFiles", PickCheatFilesAsync, CanReviewCheats);
+        Async("CheatImport", PickCheatFolderAsync, CanReviewCheats);
         bool CheatWritable() => CheatsList.SelectedItem is CheatEntry cheat && Volatile.Read(ref activeJobs) == 0 &&
-            Ready(cheat.Path.EndsWith(".cheat", StringComparison.OrdinalIgnoreCase) || cheat.Path.EndsWith(".cheat.off", StringComparison.OrdinalIgnoreCase) ? "cheats.write.v1" : "cheats.text.v1");
+            device?.ApplicationMode == true && Ready(cheat.Capability) && cheat.BelongsTo(vm.Library.Selected?.TitleId);
         Async("CheatToggle", CheatToggleAsync, CheatWritable);
         Async("CheatDelete", CheatDeleteAsync, CheatWritable);
         Async("CleanMissing", CleanMissingAsync, () => Volatile.Read(ref activeJobs) == 0); Async("VerifyAllLibrary", VerifyAllLibraryAsync, () => Volatile.Read(ref activeJobs) == 0);
@@ -134,8 +138,8 @@ public partial class MainWindow : Window
     private void Navigate(string page)
     {
         SearchHeader.Visibility = page == "library" ? Visibility.Visible : Visibility.Collapsed;
-        HeaderInstall.Visibility = HeaderDbi.Visibility = SearchHeader.Visibility;
-        vm.Page = page; vm.Library.SavesOnly = false; LibraryPage.Visibility = page == "library" ? Visibility.Visible : Visibility.Collapsed;
+        InstallActions.Visibility = SearchHeader.Visibility;
+        vm.Page = page; LibraryPage.Visibility = page == "library" ? Visibility.Visible : Visibility.Collapsed;
         SavesPage.Visibility = page == "saves" ? Visibility.Visible : Visibility.Collapsed;
         CrossSavePage.Visibility = page == "cross-save" ? Visibility.Visible : Visibility.Collapsed;
         ResourcesPage.Visibility = page == "resources" ? Visibility.Visible : Visibility.Collapsed;
@@ -143,7 +147,7 @@ public partial class MainWindow : Window
         NetworkPage.Visibility = page == "network" ? Visibility.Visible : Visibility.Collapsed;
         ConsolePage.Visibility = page == "console" ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed; DiagnosticsPage.Visibility = page == "diagnostics" ? Visibility.Visible : Visibility.Collapsed;
-        if (page == "saves") { RefreshSaveLibrary(); UpdateAutoPolicy(); }
+        if (page == "saves") RefreshSaveLibrary();
         if (page == "resources") RefreshResourceDownloads();
         if (page == "files" && vm.Online && FilesGrid.ItemsSource == null) _ = Guard(async () => await RunJob("打开 SD 目录", async (_, ct) => { await LoadFilesAsync(ct); return true; }));
         UpdateAutoPolicy(); LayoutDetails(); MarkNavigation(); UpdateNotice();
@@ -160,7 +164,7 @@ public partial class MainWindow : Window
         if (!initialized) return; vm.Compact = ActualWidth < 1180; NavigationColumn.Width = new(vm.Compact ? 72 : 198);
         foreach (var element in new FrameworkElement[] { BrandLabel, ConsoleLabel, ConsoleStatusLabels, VersionLabel, WorkspaceLabel }) element.Visibility = vm.Compact ? Visibility.Collapsed : Visibility.Visible;
         var show = vm.DetailOpen && vm.Library.Selected != null && vm.Page == "library";
-        DetailColumn.Width = new(show ? 304 : 0); Details.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DetailColumn.Width = new(show ? Math.Clamp(ActualWidth * .27, 320, 364) : 0); Details.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         Dispatcher.BeginInvoke(() => { ResizeGallery(Math.Max(180, LibraryPage.ActualWidth - 20)); MarkNavigation(); MarkFilters(); });
     }
     private void OnGallerySize(object sender, SizeChangedEventArgs e) { if (initialized && e.NewSize.Width > 0) ResizeGallery(Math.Max(180, e.NewSize.Width - 20)); }
@@ -184,7 +188,7 @@ public partial class MainWindow : Window
     private static void Animate(FrameworkElement element) { if (SystemParameters.ClientAreaAnimation) element.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(140))); }
     private void UpdateNotice() { var repeatedTaskError = vm.Page == "diagnostics" && vm.Tasks.Items.Any(x => x.State == "需要处理" && x.Detail == vm.Notice); NoticeBox.Visibility = vm.Notice.Length > 0 && !repeatedTaskError ? Visibility.Visible : Visibility.Collapsed; NoticeOpen.Visibility = vm.NoticePath.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
     private void UpdateSettingsText()
-    { LibraryLocation.Text = settings.LibraryDirectory; RetentionLabel.Text = $"当前状态：{(vm.Saves.AutoBackup ? "开启" : "关闭")} · 保留最近 {settings.Retention} 个不同版本"; SettingsSummary.Text = $"构建  {BuildInfo.ClientId}\n备份  {settings.BackupDirectory}\n导出  {settings.ExportDirectory}\n历史保留  {settings.Retention} 个不同版本\n播放器  {(settings.SysDvrClient.Length > 0 ? settings.SysDvrClient : "尚未设置")}"; }
+    { LibraryLocation.Text = string.IsNullOrWhiteSpace(settings.LibraryDirectory) ? "尚未添加目录" : settings.LibraryDirectory; RetentionLabel.Text = $"当前状态：{(vm.Saves.AutoBackup ? "开启" : "关闭")} · 保留最近 {settings.Retention} 个不同版本"; SettingsSummary.Text = $"构建  {BuildInfo.ClientId}\n备份  {settings.BackupDirectory}\n导出  {settings.ExportDirectory}\n历史保留  {settings.Retention} 个不同版本\n播放器  {(settings.SysDvrClient.Length > 0 ? settings.SysDvrClient : "尚未设置")}"; }
     private void LoadLocalLists()
     {
         ClearSaveSyncResults();
@@ -192,14 +196,21 @@ public partial class MainWindow : Window
         var anchor = vm.Library.Rows.ElementAtOrDefault((int)offset)?.Cards.FirstOrDefault()?.Key;
         var scan = new SnapshotStore(settings.BackupDirectory).Scan(); var history = scan.Snapshots.ToArray(); vm.Saves.SetData(saves, history);
         vm.SaveLibrary.SetData(saves, scan, device, vm.Online, synced);
-        vm.Library.SaveTitles = saves.Select(x => x.TitleId).Concat(history.Select(x => x.Manifest.TitleId)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         vm.Library.Merge(titles, library.List()); ApplyCatalogLabels(); UpdateDetails(); RefreshCrossSaveContext(); UpdateSyncText(); UpdateSettingsText();
         if (scroll != null) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => { var row = anchor == null ? -1 : vm.Library.Rows.ToList().FindIndex(r => r.Cards.Any(c => c.Key == anchor)); scroll.ScrollToVerticalOffset(row >= 0 ? row : offset); });
     }
     private void UpdateDetails()
     {
         var selectedTitle = vm.Library.Selected?.TitleId;
-        if (cheatTitle != selectedTitle) { cheatTitle = selectedTitle; vm.Cheats.Clear(); }
+        var version = CheatImports.ContentVersion(vm.Library.Selected?.Console);
+        if (cheatTitle != selectedTitle || cheatVersion != version)
+        {
+            cheatTitle = selectedTitle; cheatVersion = version; vm.Cheats.Clear(); CheatBuild.Clear();
+            if (initialized && DetailsTabs.SelectedIndex == 3 && vm.Commands["CheatRefresh"].CanExecute(null))
+                vm.Commands["CheatRefresh"].Execute(null);
+        }
+        CheatGame.Text = selectedTitle == null ? "请选择已识别的游戏" :
+            $"{selectedTitle} · " + (version.HasValue ? $"v{version}" : "版本未知");
         vm.Saves.SetContext(selectedTitle, device); UpdateAutoPolicy(); UpdatePhase2Details(); CommandManager.InvalidateRequerySuggested();
     }
     private async void OnDetailsTabChanged(object sender, SelectionChangedEventArgs e)
@@ -288,7 +299,7 @@ public partial class MainWindow : Window
         }
     }
     private async Task DisconnectAsync()
-    { var old = client; client = null; vm.Online = false; ClearSaveSyncResults(); InvalidateCrossSaveConnection(); ClearFileContext(); if (old != null) await old.DisposeAsync(); SetConnectionMessage(synced != null ? "离线记录 · 等待连接" : "等待配套程序"); RefreshSaveLibrary(); RefreshCrossSaveContext(); UpdateSyncText(); UpdateAutoPolicy(); }
+    { var old = client; client = null; vm.Online = false; vm.Cheats.Clear(); ClearSaveSyncResults(); InvalidateCrossSaveConnection(); ClearFileContext(); if (old != null) await old.DisposeAsync(); SetConnectionMessage(synced != null ? "离线记录 · 等待连接" : "等待配套程序"); RefreshSaveLibrary(); RefreshCrossSaveContext(); UpdateSyncText(); UpdateAutoPolicy(); }
     private (DeviceClient Client, DeviceInfo Device) RequireDevice(string? capability = null)
     {
         if (ManagementPaused || closingApplication) throw new IOException(ManagementPauseMessage);

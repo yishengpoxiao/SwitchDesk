@@ -26,7 +26,10 @@ internal static partial class Program
             await File.WriteAllTextAsync(Path.Combine(directory, "fedcba9876543210.cheat"), code);
             await File.WriteAllTextAsync(Path.Combine(directory, "notes.txt"), "not a cheat");
             await using var peer = new Peer(); await using var client = await peer.ConnectAsync();
-            Assert(await CheatManager.InstallFolderAsync(client, Peer.Save.TitleId, directory, null) == 2);
+            var id = Peer.Save.TitleId;
+            peer.Titles = [new(id, "Fixture", "", "1", "", [new(id, "Base", 0, "SdCard", 1)])];
+            var plan = await CheatImports.ScanAsync([directory], id, [id]);
+            Assert(await CheatImports.ApplyAsync(client, Peer.Info, peer.Titles, plan.Files, null, default) == 2);
             var listed = await CheatManager.ListAsync(client, Peer.Save.TitleId);
             Assert(listed.Length == 2 && listed.All(e => e.Path.EndsWith(".txt", StringComparison.Ordinal)));
         });

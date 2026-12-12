@@ -7,7 +7,7 @@ using SwitchDesk.Core;
 
 namespace SwitchDesk.App;
 
-/// <summary>局域网传输（FTPD）、Homebrew 商店、金手指管理、电脑库维护与快照对比导出。</summary>
+/// <summary>局域网传输（FTPD）、Homebrew 商店、电脑库维护与快照对比导出。</summary>
 public partial class MainWindow
 {
     private FtpClient? ftpClient;
@@ -217,72 +217,6 @@ public partial class MainWindow
             return await HomebrewStore.InstallAsync(peer, choice.Value, payload, null, Progress(job), ct);
         });
         vm.Notify("已安装到 SD 卡：" + path, "");
-    }
-
-    private async Task RefreshCheatsAsync(string titleId, CancellationToken ct)
-    {
-        var (peer, _) = RequireDevice("files");
-        var entries = await CheatManager.ListAsync(peer, titleId, ct);
-        await Dispatcher.InvokeAsync(() =>
-        {
-            // 防止竞争：用户切了游戏后，旧结果不能填入新游戏的详情
-            if (vm.Library.Selected?.TitleId?.Equals(titleId, StringComparison.OrdinalIgnoreCase) != true) { vm.Cheats.Clear(); return; }
-            vm.Cheats.Clear(); foreach (var entry in entries) vm.Cheats.Add(entry);
-        });
-    }
-
-    /// <summary>手动/切到标签时刷新当前游戏的金手指列表（只读，不要求 cheats 写能力）。</summary>
-    private async Task CheatRefreshAsync()
-    {
-        var titleId = vm.Library.Selected?.TitleId ?? throw new IOException("请选择已读取的主机游戏");
-        await RunJob("读取金手指", async (_, ct) => { await RefreshCheatsAsync(titleId, ct); return true; });
-    }
-
-    private async Task CheatImportAsync()
-    {
-        var titleId = vm.Library.Selected?.TitleId ?? throw new IOException("请选择已读取的主机游戏");
-        var pick = new OpenFolderDialog { Title = "选择包含 <构建ID>.txt 金手指的文件夹（兼容 .cheat）" }; if (pick.ShowDialog(this) != true) return;
-        var (_, identity) = RequireDevice("cheats.text.v1");
-        var installed = await RunJob("导入金手指", async (job, ct) =>
-        {
-            var (peer, current) = RequireDevice("cheats.text.v1");
-            if (current.DeviceId != identity.DeviceId || current.Environment != identity.Environment) throw new IOException("主机环境已变化");
-            var count = await CheatManager.InstallFolderAsync(peer, titleId, pick.FolderName, Progress(job), ct);
-            if (count == 0) throw new IOException("文件夹内没有以 16 位构建 ID 命名的 .txt 或 .cheat 金手指文件");
-            await RefreshCheatsAsync(titleId, ct); return count;
-        });
-        vm.Notify($"已导入 {installed} 个金手指");
-    }
-
-    private async Task CheatToggleAsync()
-    {
-        var entry = CheatsList.SelectedItem as CheatEntry ?? throw new IOException("请选择金手指文件");
-        var titleId = vm.Library.Selected?.TitleId ?? throw new IOException("请选择已读取的主机游戏");
-        var (_, identity) = RequireDevice("files");
-        await RunJob((entry.Enabled ? "停用" : "启用") + "金手指", async (_, ct) =>
-        {
-            var (peer, current) = RequireDevice("files");
-            if (current.DeviceId != identity.DeviceId || current.Environment != identity.Environment) throw new IOException("主机环境已变化");
-            await CheatManager.SetEnabledAsync(peer, entry.Path, !entry.Enabled, ct);
-            await RefreshCheatsAsync(titleId, ct); return true;
-        });
-        vm.Notify("金手指已" + (entry.Enabled ? "停用（.off）" : "启用"));
-    }
-
-    private async Task CheatDeleteAsync()
-    {
-        var entry = CheatsList.SelectedItem as CheatEntry ?? throw new IOException("请选择金手指文件");
-        var titleId = vm.Library.Selected?.TitleId ?? throw new IOException("请选择已读取的主机游戏");
-        var (_, identity) = RequireDevice("files");
-        if (!Dialogs.Confirm(this, "删除金手指", "将删除 " + entry.Path, "删除")) return;
-        await RunJob("删除金手指", async (_, ct) =>
-        {
-            var (peer, current) = RequireDevice("files");
-            if (current.DeviceId != identity.DeviceId || current.Environment != identity.Environment) throw new IOException("主机环境已变化");
-            await CheatManager.DeleteAsync(peer, entry.Path, ct);
-            await RefreshCheatsAsync(titleId, ct); return true;
-        });
-        vm.Notify("金手指已删除");
     }
 
     private async Task CleanMissingAsync()

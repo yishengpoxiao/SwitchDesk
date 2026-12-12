@@ -12,6 +12,7 @@ public static class Transfers
         if (!Directory.Exists(local)) { await UploadAsync(client, local, remote, progress, ct); return; }
         async Task EnsureDirectory(string path)
         {
+            PathSafety.DemandWritable(path);
             var entry = await client.QueryAsync<JsonElement>("fs.stat", new { path }, ct);
             if (entry.GetProperty("exists").GetBoolean()) { if (!entry.GetProperty("isDirectory").GetBoolean()) throw new IOException("目标名称已被文件使用：" + path); }
             else await client.CallAsync("fs.mkdir", new { path }, ct);

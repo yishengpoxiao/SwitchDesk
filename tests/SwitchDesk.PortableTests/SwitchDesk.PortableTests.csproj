@@ -7,6 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/SwitchDesk.Core/SwitchDesk.Core.csproj" />
-    <Compile Include="../SwitchDesk.Tests/FtpMockServer.cs" Link="FtpMockServer.cs" />
+    <Compile Include="../SwitchDesk.Tests/Transport/FtpMockServer.cs" Link="FtpMockServer.cs" />
   </ItemGroup>
 </Project>

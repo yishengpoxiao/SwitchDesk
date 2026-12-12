@@ -19,9 +19,9 @@ public partial class MainWindow
         var bindingErrors = new BindingErrorListener(); PresentationTraceSources.DataBindingSource.Listeners.Add(bindingErrors); PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
         void Check(bool condition, string name) { if (!condition) throw new InvalidOperationException("UI check failed: " + name); report.Add("PASS " + name); }
         async Task Idle() { await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); UpdateLayout(); }
-        async Task Render(string name, double scale = 1)
+        async Task Render(string name, double scale = 1, FrameworkElement? target = null)
         {
-            await Idle(); var visual = (FrameworkElement)Content;
+            await Idle(); var visual = target ?? (FrameworkElement)Content;
             var bitmap = new RenderTargetBitmap((int)Math.Ceiling(visual.ActualWidth * scale), (int)Math.Ceiling(visual.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32); bitmap.Render(visual);
             var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); using var file = File.Create(Path.Combine(output, name + ".png")); encoder.Save(file);
         }
@@ -33,8 +33,7 @@ public partial class MainWindow
         saves = [new("fixture", titles[1].TitleId, titles[1].Name, "USER-A", "一生破晓 · 测试用户", "Account", 2L << 20, device.Environment), new("shared", titles[1].TitleId, titles[1].Name, "", "共享存档", "Device", 1024, device.Environment)];
         vm.Storages = [new("SdCard", "SD 卡", 256L << 30, 120L << 30), new("BuiltInUser", "当前 emuMMC 用户分区", 29L << 30, 18L << 30)];
         var locals = new[] { new LibraryItem(Path.Combine(output, "test.nsp"), titles[1].Name, titles[1].TitleId, "Base", "0", 5L << 30, null, "已识别 · 测试"), new LibraryItem(Path.Combine(output, "unknown.xcz"), "未识别文件.xcz", null, "", "", 2L << 30, null, "待识别") };
-        vm.Library.SaveTitles = saves.Select(x => x.TitleId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        vm.Library.Merge(titles, locals); foreach (var card in vm.Library.All.Where(x => !x.Unknown)) card.Icon = FixtureIcon(Array.IndexOf(titles, card.Console));
+        vm.Library.Merge(titles, locals);
         settings = settings with { BackupDirectory = Path.Combine(output, "fixture-backups") };
         Directory.CreateDirectory(settings.BackupDirectory);
         for (var i = 0; i < 5; i++)
@@ -64,6 +63,8 @@ public partial class MainWindow
         vm.HomebrewApps.Clear(); vm.HomebrewApps.Add(new HomebrewChoice(new("工具示例", "dev", "1.0", "界面夹具 · 免费开源", "https://example.com/app.nro", "app.nro")));
         await Render("04b-network-dark");
         Navigate("console"); await Render("05-console-dark"); Navigate("settings"); await Render("06-settings-dark");
+        Check(!HeaderDbiLaunch.IsVisible && !HeaderDbi.IsVisible && !HeaderInstall.IsVisible, "install actions stay in the library");
+        Check(vm.Library.All.All(card => card.Cover.IsFrozen), "cover placeholders are shared frozen images");
         vm.RecordLog("界面测试 · 连接断开，保留缓存；未进行实机连接。", "界面测试 · 连接断开，保留缓存；未进行实机连接。"); Navigate("diagnostics"); await Render("07-diagnostics-dark");
         Navigate("library"); vm.Tasks.Add(new() { Name = "备份 · 星海漫游（夹具）", State = "完成", Indeterminate = false, Percent = 100, CanCancel = false });
         var commit = new Job { Name = "恢复 · 不可取消状态（夹具）" }; commit.Report(new(0, 0, "正在写回存档，请保持连接")); vm.Tasks.Add(commit); await Idle(); Check(!QueuePanel.IsVisible, "task history stays out of normal pages"); Navigate("diagnostics"); DiagnosticTabs.SelectedIndex = 0;
@@ -250,6 +251,29 @@ public partial class MainWindow
         vm.Cheats.Clear(); vm.Cheats.Add(new CheatEntry("0d784a915f5b4ac2.cheat", "/atmosphere/contents/0100000000010000/cheats/0d784a915f5b4ac2.cheat", "0d784a915f5b4ac2", true, 128, 2));
         vm.Cheats.Add(new CheatEntry("0d784a915f5b4ac2.cheat.off", "/atmosphere/contents/0100000000010000/cheats/0d784a915f5b4ac2.cheat.off", "0d784a915f5b4ac2", false, 96, 1));
         DetailsTabs.SelectedIndex = 3; await Idle(); await Render("cheats-tab-dark"); DetailsTabs.SelectedIndex = 0;
+        var cheatFolder = Directory.CreateDirectory(Path.Combine(output, "cheats")).FullName;
+        var fixtureCheat = Path.Combine(cheatFolder, "1234567890abcdef.txt");
+        await File.WriteAllTextAsync(fixtureCheat, "{基础小节}\n20000000\n[选项 A · 测试]\n20000000\n[选项 B · 测试]\n20000000\n");
+        var cheatPlan = await CheatImports.ScanAsync([fixtureCheat], titles[1].TitleId, [titles[1].TitleId]);
+        var review = new CheatReviewWindow(cheatPlan, titles, titles[1].TitleId, device)
+        { Owner = this, WindowStartupLocation = WindowStartupLocation.Manual, Left = -16000, Top = -16000, ShowActivated = false };
+        review.Show();
+        foreach (var theme in new[] { "Light", "Dark" })
+        {
+            ThemeManager.Apply(theme); await Idle(); review.UpdateLayout();
+            var confirm = (Button)review.FindName("Apply");
+            var toggle = (Button)review.FindName("ToggleSections");
+            Check(confirm.IsEnabled && review.SelectedFiles.Length == 0, "preview has not submitted any files");
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!confirm.IsEnabled, "master alone cannot accidentally submit a cleared selection");
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(confirm.IsEnabled, "selecting all ordinary sections restores the confirmation");
+            var area = (FrameworkElement)review.Content;
+            Check(new Rect(area.RenderSize).Contains(confirm.TransformToAncestor(area).TransformBounds(new Rect(confirm.RenderSize))),
+                "cheat import confirmation is reachable");
+            await Render("cheats-review-" + theme, 1, area);
+        }
+        review.Close();
         Check(!Descendants<TextBlock>(Details).Any(x => x.Text.Contains("SaveChoice {", StringComparison.Ordinal)), "user display contains no internal object dump");
         await CheckUiPolishAsync(output, Check);
         Check(bindingErrors.Messages.Count == 0, "no WPF binding errors: " + string.Join(" | ", bindingErrors.Messages));
@@ -261,17 +285,5 @@ public partial class MainWindow
         public List<string> Messages { get; } = [];
         public override void Write(string? message) { if (!string.IsNullOrWhiteSpace(message)) Messages.Add(message); }
         public override void WriteLine(string? message) => Write(message);
-    }
-    private static ImageSource FixtureIcon(int index)
-    {
-        string[] palette = ["#4B675E", "#314F70", "#5E4461", "#BA8058", "#5D7272", "#BC6F4C", "#3D6859", "#8B6853"];
-        var drawing = new DrawingGroup(); using (var dc = drawing.Open())
-        {
-            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(palette[Math.Abs(index) % palette.Length]));
-            dc.DrawRectangle(brush, null, new Rect(0, 0, 256, 256)); dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(60, 255, 244, 205)), null, new Point(184, 66), 46, 46);
-            var path = Geometry.Parse("M0,220 L70,85 135,190 182,125 256,230 256,256 0,256Z"); dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), null, path);
-            dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(100, 255, 255, 255)), 2), new Point(22, 230), new Point(234, 230));
-        }
-        drawing.Freeze(); return new DrawingImage(drawing);
     }
 }

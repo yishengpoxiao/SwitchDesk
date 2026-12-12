@@ -47,13 +47,13 @@ public sealed class GameCard : Observable
     public string Source => (OnConsole && OnComputer ? "主机 + 电脑" : OnConsole ? "主机" : "电脑") + (Hidden ? " · 已隐藏" : HasUpdate ? " · 有更新" : "");
     public string Status => (Unknown ? "待识别" : Console?.State ?? "电脑中") + (Hidden ? " · 已隐藏" : HasUpdate ? " · 目录有更新" : "");
     public string SizeText => Console?.SizeText ?? Display.Size(Local.Sum(x => x.Size));
-    public string Initial => Unknown ? "◇" : Name[..Math.Min(1, Name.Length)];
     public string Publisher => Console?.Publisher ?? (Unknown ? "连接主机后可识别安装包" : "电脑游戏库");
     public string Summary => Console is {} g ? $"{g.SizeText} · {g.ComponentsText}" : string.Join(" / ", Local.Select(x => x.SizeText));
     public string Version => Console?.DisplayVersion ?? Local.FirstOrDefault()?.Version ?? "—";
     public ComponentItem[] Components { get; init; } = [];
     private ImageSource? icon; private bool selected; private double width = 188;
-    public ImageSource? Icon { get => icon; set => Set(ref icon, value); }
+    public ImageSource? Icon { get => icon; set { if (Set(ref icon, value)) Changed(nameof(Cover)); } }
+    public ImageSource Cover => Icon ?? DawnArtwork.Cover(Key);
     public bool IsSelected { get => selected; set => Set(ref selected, value); }
     public double ArtSize => Width - 8;
     public double Width { get => width; set { if (Set(ref width, value)) Changed(nameof(ArtSize)); } }
@@ -68,9 +68,7 @@ public sealed class LibraryViewModel : Observable
     private string search = "", source = "全部";
     private string statusFilter = "全部状态";
     public string StatusFilter { get => statusFilter; set { if (Set(ref statusFilter, value)) Filter(); } }
-    private bool listView, savesOnly; private int columns = 3; private double available = 620;
-    public HashSet<string> SaveTitles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public bool SavesOnly { get => savesOnly; set { if (Set(ref savesOnly, value)) Filter(); } }
+    private bool listView; private int columns = 3; private double available = 620;
     private GameCard? selected;
     public string Search { get => search; set { if (Set(ref search, value)) Filter(); } }
     public string Source { get => source; set { if (Set(ref source, value)) Filter(); } }
@@ -81,9 +79,9 @@ public sealed class LibraryViewModel : Observable
     { foreach (var card in all) { card.HasUpdate = card.TitleId != null && updates.Contains(card.TitleId); card.Hidden = card.TitleId != null && hidden.Contains(card.TitleId); } Filter(); }
     public string CountText => $"{Filtered.Count} 个游戏与文件";
     public bool HasEntries => all.Length > 0;
-    public string EmptyHeading => all.Length == 0 ? "把游戏放在一起" : savesOnly && SaveTitles.Count == 0 ? "还没有存档记录" : "没有找到匹配的游戏";
-    public string EmptyDescription => all.Length == 0 ? "用数据线连接 Switch，并打开配套程序。你也可以先添加电脑里的游戏目录。" : savesOnly && SaveTitles.Count == 0 ? "连接主机读取存档；已有的电脑快照也会显示在这里。" : "试试其他名称，或清除搜索和来源筛选。";
-    public static string? NormalizeId(string? id) => id is { Length: 16 } && id.All(Uri.IsHexDigit) ? id.ToUpperInvariant() : null;
+    public string EmptyHeading => all.Length == 0 ? "建立你的游戏库" : "没有找到匹配的游戏";
+    public string EmptyDescription => all.Length == 0 ? "添加电脑中的游戏目录，或用 USB 连接 Switch 并打开配套程序。" : "试试其他名称，或清除搜索和来源筛选。";
+    public static string? NormalizeId(string? id) => ContentCatalog.ValidId(id) ? id!.ToUpperInvariant() : null;
     public void Merge(IEnumerable<GameTitle> console, IEnumerable<LibraryItem> local)
     {
         var previous = all.ToDictionary(x => x.Key); var selectedKey = Selected?.Key;
@@ -112,7 +110,7 @@ public sealed class LibraryViewModel : Observable
     }
     private void Filter()
     {
-        var match = all.Where(x => (statusFilter != "有更新" || x.HasUpdate) && (statusFilter != "已隐藏" || x.Hidden) && (!savesOnly || x.TitleId != null && SaveTitles.Contains(x.TitleId)) && (source != "主机" || x.OnConsole) && (source != "电脑" || x.OnComputer) &&
+        var match = all.Where(x => (statusFilter != "有更新" || x.HasUpdate) && (statusFilter != "已隐藏" || x.Hidden) && (source != "主机" || x.OnConsole) && (source != "电脑" || x.OnComputer) &&
             (string.IsNullOrWhiteSpace(search) || x.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase) || (x.TitleId?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false))).ToArray();
         Filtered.Clear(); foreach (var item in match) Filtered.Add(item); RebuildRows(); Changed(nameof(CountText)); Changed(nameof(HasEntries)); Changed(nameof(EmptyHeading)); Changed(nameof(EmptyDescription));
     }
@@ -250,13 +248,17 @@ public sealed class ShellViewModel : Observable
             Tasks.Items.Any(x => x.State == "需要处理" && x.Detail == message) || message == lastConnectionEvent) return;
         lastConnectionEvent = message; ConnectionEvents.Add(line); while (ConnectionEvents.Count > 200) ConnectionEvents.RemoveAt(0);
     }
-    public NavigationItem[] Navigation { get; } = [new("library", "\uE8F1", "游戏库"), new("saves", "\uE74E", "存档"), new("files", "\uE8B7", "文件"), new("network", "\uE701", "局域网"), new("console", "\uE7F4", "主机"), new("cross-save", "\uE8AB", "跨平台存档"), new("resources", "\uE896", "资源下载")];
+    public NavigationItem[] Navigation { get; } = [new("library", "\uE8F1", "游戏库"), new("saves", "\uE74E", "存档"), new("files", "\uE8B7", "SD 文件"), new("network", "\uE701", "局域网"), new("console", "\uE7F4", "主机"), new("cross-save", "\uE8AB", "跨平台存档"), new("resources", "\uE896", "资源下载")];
     public Dictionary<string, ICommand> Commands { get; } = [];
     private string page = "library", connection = "等待连接", notice = "", noticePath = "", environment = "未连接", sync = "连接后自动同步", model = "我的 Switch";
     private bool online, detailOpen, compact, fixture, streamGuide; private DeviceInfo? device;
     private StorageInfo[] storages = [];
     public string Page { get => page; set { if (Set(ref page, value)) { Changed(nameof(PageTitle)); CommandManager.InvalidateRequerySuggested(); } } }
-    public string PageTitle => Page switch { "saves" => "存档", "cross-save" => "跨平台存档", "resources" => "资源下载", "files" => "SD 文件", "network" => "局域网", "console" => "主机", "settings" => "设置", "diagnostics" => "连接诊断", _ => "游戏库" };
+    public string PageTitle => Page switch
+    {
+        "settings" => "设置", "diagnostics" => "连接诊断",
+        _ => Navigation.FirstOrDefault(item => item.Id == Page)?.Label ?? "游戏库"
+    };
     public string Model { get => model; set => Set(ref model, value); }
     public string Connection { get => connection; set => Set(ref connection, value); }
     public string EnvironmentText { get => environment; set => Set(ref environment, value); }

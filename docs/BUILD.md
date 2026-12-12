@@ -2,6 +2,20 @@
 
 构建脚本不修改系统 PATH。本机 SDK 目录和工具位置只保存在被忽略的 `local.paths.json`，或单次构建进程的环境中。当前版本由根目录 `version.json` 定义，验证范围见[状态说明](STATUS.md)。
 
+## 源码导航
+
+桌面界面和交互在 `src/SwitchDesk.App`，业务规则与协议在 `src/SwitchDesk.Core`。对应的桌面测试在 `tests/SwitchDesk.Tests`。各项目按功能分组，入口文件保留在项目根目录。
+
+| 目录 | 主要职责 |
+| --- | --- |
+| `Library`、`Resources` | 游戏、更新索引、安装和资源下载 |
+| `Cheats` | 社区查询、本地扫描、导入预览与 SD 卡读写 |
+| `Saves`、`CrossSave` | 存档备份与同步、跨平台存档识别和准入 |
+| `Transport`、`Streaming` | USB、FTP 传输和投屏 |
+| `Presentation`、`Verification` | WPF 主题、通用控件和离屏检查 |
+
+命令行工具在 `src/SwitchDesk.Cli` 和 `src/SwitchDesk.Tools`，跨平台夹具在 `tests/SwitchDesk.PortableTests`。Switch 配套源码与原生测试分别在 `companion/source` 和 `companion/tests`。
+
 ## Windows
 
 本机已有 `local.paths.json` 时，可使用统一入口 `./scripts/build-local.ps1`；`-Target Native`、`-Target Switch` 或 `-Target All` 运行其他目标。该入口要求 PowerShell 7，始终以脚本所在项目为根目录；配置、相对路径和输出规则见 [scripts/README.md](../scripts/README.md)。SDK 安装路径只留在本地配置，Switch 构建默认离线复用专用 SDK。
@@ -27,6 +41,19 @@ $paths = Get-Content local.paths.json -Raw | ConvertFrom-Json
 ```
 
 发布包不要附带 PDB、bin/obj 或个人构建日志。仓库 README 的图片在 docs/images；打包文档时应一并保留。
+
+Windows 沙箱提供的临时目录可能比仓库路径长得多。系统临时路径超过 100 个字符且项目内的 `work/tmp` 更短时，`scripts/build.ps1` 会临时让构建和测试使用后者，退出时恢复原进程的临时目录设置。
+
+## 金手指查找与导入
+
+在 Windows 游戏库选中游戏，打开 **游戏详情 → 金手指**。可以离线预览本地文件，也可用缓存的游戏资料发起联网查找。写入需要连接支持 `cheats.text.v1` 的完整应用模式配套，并读取已安装的游戏本体。
+
+从**资源下载**页导入时，先补齐游戏和构建编号。程序会检查文件长度、下载时记录的 SHA-256 和文件名中的构建编号，再打开与游戏库相同的预览。
+
+1. **自动查找当前版本** 会请求 [switch-cheats-db](https://github.com/HamletDuFromage/switch-cheats-db) 的版本表和所选 Title ID 的 JSON。只在点击后联网，查询地址含游戏 ID，不上传主机身份、存档或本地文件。用本体与更新中的最高数字版本查询，忽略 DLC 和 `latest`。没有对应关系时只显示候选，请填入实际的 16 位十六进制 **Build ID** 再查。社区版本表可能有误，配套没有读取主程序的实际 Build ID。
+2. **选文件、选文件夹或直接拖入** 可导入 UTF-8 的 `<BuildID>.txt`、`.cheat` 及其 `.off` 文件。平铺文件归当前游戏。合集按 `<TitleID>/cheats/<BuildID>.txt` 或 `<TitleID>/<BuildID>.txt` 识别，也支持外层 `atmosphere/contents` 和带方括号游戏 ID 的目录。若单个文件没有按构建编号命名，可手动填写 Build ID。填写后只导入当前游戏的指定构建，扫描合集前请清空该栏。
+3. **核对并勾选** 目标游戏、构建、小节和路径。同一批次的重复目标全部跳过，SD 卡已有的同构建文件保持原样。最多保留 127 个普通小节，主代码一并保留。单节最多 256 个指令字，参考 [dmnt 解析实现](https://github.com/Atmosphere-NX/Atmosphere/blob/master/stratosphere/dmnt/source/cheat/impl/dmnt_cheat_api.cpp) 和[数据结构](https://github.com/Atmosphere-NX/Atmosphere/blob/master/libraries/libstratosphere/include/stratosphere/dmnt/dmnt_cheat_types.hpp)。单份最大 1 MiB，本地扫描最多向下 12 层、5 万个条目，每批最多 256 份、16 MiB。请将压缩包解压后再选择。
+4. **确认导入** 后复查设备、环境和游戏版本，按 [Atmosphère 路径规则](https://github.com/Atmosphere-NX/Atmosphere/blob/master/docs/features/cheats.md) 建目录并写入标准 TXT，逐份复读核对。社区文件和资源下载页的金手指先存成 `.txt.off`，本地文件保留启停状态。请先备份存档，确认来源、实际 Build ID 和小节间依赖，再在 SD 列表启用。格式和读回校验无法证明游戏内效果。中止后已提交文件会保留，请刷新列表核实。
 
 ## Switch
 
@@ -205,7 +232,7 @@ UI DTO 定义位于 `src/SwitchDesk.Core/Models.cs`；设备实现位于 `compan
   - `/atmosphere/contents/<16 位十六进制 TitleID>`
   - `/atmosphere/contents/<16 位十六进制 TitleID>/cheats`
   - `/atmosphere/contents/<16 位十六进制 TitleID>/cheats/<16 位十六进制构建ID>.txt`（或 `.txt.off`），保留旧 `.cheat[.off]`
-- `fs.mkdir` 仅额外接受上述两个目录；`fs.delete` / `fs.write.open` 仅额外接受该文件形状；`fs.rename` 仅在源与目标都是该文件形状时放行（用于 `.cheat` ↔ `.cheat.off`）。
+- `fs.mkdir` 仅额外接受上述两个目录。新卡缺少固定上级目录 `/atmosphere/contents` 时，配套在创建游戏目录时一并补建。`fs.delete` 和 `fs.write.open` 仅额外接受该文件形状。`fs.rename` 仅允许同一文件增减 `.off` 后缀。Applet 模式不开放这些例外。
 - 除此之外 `/atmosphere`、`/Nintendo`、`/emuMMC`、`/bootloader` 等仍由主机与电脑两端共同拒绝。
 
 ### 扩展能力与恢复边界
